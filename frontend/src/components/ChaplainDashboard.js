@@ -223,10 +223,7 @@ const ChaplainDashboard = () => {
 
         {activeTab === 'clients' && (
           <div className="fade-in">
-            <h2 className="text-2xl font-bold text-slate-800 mb-6">Client Management</h2>
-            <div className="dashboard-card">
-              <p className="text-slate-600">Client management features coming soon...</p>
-            </div>
+            <ClientManagement />
           </div>
         )}
 
