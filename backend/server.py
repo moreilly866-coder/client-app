@@ -284,24 +284,82 @@ async def get_current_user_info(current_user: User = Depends(get_current_user)):
     return {"id": current_user.id, "email": current_user.email, "role": current_user.role, 
             "first_name": current_user.first_name, "last_name": current_user.last_name}
 
-# Client management routes
-@api_router.post("/clients", response_model=Client)
-async def create_client(client_data: dict, current_user: User = Depends(get_current_user)):
-    if current_user.role != "chaplain":
-        raise HTTPException(status_code=403, detail="Only chaplains can create clients")
+# Client profile routes
+@api_router.post("/client-profiles", response_model=Client)
+async def create_client_profile(profile_data: ClientProfileCreate, current_user: User = Depends(get_current_user)):
+    if current_user.role not in ["chaplain", "client"]:
+        raise HTTPException(status_code=403, detail="Only chaplains and clients can create profiles")
     
-    client_data["chaplain_id"] = current_user.id
-    client = Client(**client_data)
-    await db.clients.insert_one(client.dict())
-    return client
-
-@api_router.get("/clients", response_model=List[Client])
-async def get_clients(current_user: User = Depends(get_current_user)):
+    # If chaplain is creating, use provided user_id; if client is creating, use their own id
+    if current_user.role == "client":
+        profile_data.user_id = current_user.id
+    
+    profile_dict = profile_data.dict()
     if current_user.role == "chaplain":
-        clients = await db.clients.find({"chaplain_id": current_user.id}).to_list(1000)
+        profile_dict["chaplain_id"] = current_user.id
     else:
-        clients = await db.clients.find({"user_id": current_user.id}).to_list(1000)
-    return [Client(**client) for client in clients]
+        # For client creating their own profile, we need to find their assigned chaplain
+        # For now, we'll set it to None and let chaplain claim them later
+        profile_dict["chaplain_id"] = ""
+    
+    client_profile = Client(**profile_dict)
+    await db.client_profiles.insert_one(client_profile.dict())
+    return client_profile
+
+@api_router.get("/client-profiles", response_model=List[Client])
+async def get_client_profiles(current_user: User = Depends(get_current_user)):
+    if current_user.role == "chaplain":
+        profiles = await db.client_profiles.find({"chaplain_id": current_user.id}).to_list(1000)
+    else:
+        profiles = await db.client_profiles.find({"user_id": current_user.id}).to_list(1000)
+    return [Client(**profile) for profile in profiles]
+
+@api_router.get("/client-profiles/{profile_id}", response_model=Client)
+async def get_client_profile(profile_id: str, current_user: User = Depends(get_current_user)):
+    profile = await db.client_profiles.find_one({"id": profile_id})
+    if not profile:
+        raise HTTPException(status_code=404, detail="Client profile not found")
+    
+    # Check authorization
+    if current_user.role == "chaplain" and profile["chaplain_id"] != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view this profile")
+    elif current_user.role == "client" and profile["user_id"] != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view this profile")
+    
+    return Client(**profile)
+
+@api_router.put("/client-profiles/{profile_id}", response_model=Client)
+async def update_client_profile(profile_id: str, update_data: ClientProfileUpdate, current_user: User = Depends(get_current_user)):
+    profile = await db.client_profiles.find_one({"id": profile_id})
+    if not profile:
+        raise HTTPException(status_code=404, detail="Client profile not found")
+    
+    # Check authorization
+    if current_user.role == "chaplain" and profile["chaplain_id"] != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to update this profile")
+    elif current_user.role == "client" and profile["user_id"] != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to update this profile")
+    
+    update_dict = {k: v for k, v in update_data.dict().items() if v is not None}
+    update_dict["updated_at"] = datetime.now(timezone.utc)
+    
+    await db.client_profiles.update_one({"id": profile_id}, {"$set": update_dict})
+    updated_profile = await db.client_profiles.find_one({"id": profile_id})
+    return Client(**updated_profile)
+
+@api_router.get("/client-profiles/by-user/{user_id}", response_model=Client)
+async def get_client_profile_by_user(user_id: str, current_user: User = Depends(get_current_user)):
+    profile = await db.client_profiles.find_one({"user_id": user_id})
+    if not profile:
+        raise HTTPException(status_code=404, detail="Client profile not found")
+    
+    # Check authorization
+    if current_user.role == "chaplain" and profile["chaplain_id"] != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view this profile")
+    elif current_user.role == "client" and profile["user_id"] != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view this profile")
+    
+    return Client(**profile)
 
 # Session routes
 @api_router.post("/sessions", response_model=Session)
