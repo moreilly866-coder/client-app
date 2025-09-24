@@ -228,10 +228,7 @@ const ClientDashboard = () => {
 
         {activeTab === 'appointments' && (
           <div className="fade-in">
-            <h2 className="text-2xl font-bold text-slate-800 mb-6">My Appointments</h2>
-            <div className="dashboard-card">
-              <p className="text-slate-600">Appointment scheduling features coming soon...</p>
-            </div>
+            <AppointmentScheduling />
           </div>
         )}
 
