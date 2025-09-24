@@ -46,6 +46,71 @@ const ClientProfile = ({ clientUserId = null, isChaplainView = false }) => {
     fetchProfile();
   }, [clientUserId]);
 
+  const initializeFormData = (profileData = null) => {
+    const defaultFormData = {
+      phone: '',
+      address: '',
+      date_of_birth: '',
+      emergency_contacts: [{ name: '', relationship: '', phone: '', email: '' }],
+      medications: [{ name: '', dosage: '', frequency: '', prescribing_doctor: '', notes: '' }],
+      medical_conditions: [''],
+      allergies: [''],
+      primary_physician: '',
+      previous_treatments: [{ 
+        facility_or_provider: '', 
+        treatment_type: '', 
+        start_date: '', 
+        end_date: '', 
+        duration_months: '',
+        outcome: '', 
+        referral_source: '', 
+        notes: '' 
+      }],
+      current_other_counselors: '',
+      spiritual_background: '',
+      denomination: '',
+      spiritual_practices: [''],
+      spiritual_concerns: '',
+      presenting_concerns: '',
+      goals_for_spiritual_care: '',
+      how_they_heard_about_service: ''
+    };
+
+    if (!profileData) return defaultFormData;
+
+    // Ensure arrays are properly initialized
+    return {
+      ...profileData,
+      emergency_contacts: profileData.emergency_contacts?.length > 0 
+        ? profileData.emergency_contacts 
+        : [{ name: '', relationship: '', phone: '', email: '' }],
+      medications: profileData.medications?.length > 0 
+        ? profileData.medications 
+        : [{ name: '', dosage: '', frequency: '', prescribing_doctor: '', notes: '' }],
+      medical_conditions: profileData.medical_conditions?.length > 0 
+        ? profileData.medical_conditions 
+        : [''],
+      allergies: profileData.allergies?.length > 0 
+        ? profileData.allergies 
+        : [''],
+      previous_treatments: profileData.previous_treatments?.length > 0 
+        ? profileData.previous_treatments 
+        : [{ 
+          facility_or_provider: '', 
+          treatment_type: '', 
+          start_date: '', 
+          end_date: '', 
+          duration_months: '',
+          outcome: '', 
+          referral_source: '', 
+          notes: '' 
+        }],
+      spiritual_practices: profileData.spiritual_practices?.length > 0 
+        ? profileData.spiritual_practices 
+        : ['']
+    };
+  };
+
   const fetchProfile = async () => {
     try {
       let response;
