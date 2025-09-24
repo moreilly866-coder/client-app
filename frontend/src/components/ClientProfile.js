@@ -684,7 +684,9 @@ const ClientProfile = ({ clientUserId = null, isChaplainView = false }) => {
                 onClick={() => {
                   setIsEditing(false);
                   if (profile) {
-                    setFormData(profile);
+                    setFormData(initializeFormData(profile));
+                  } else {
+                    setFormData(initializeFormData());
                   }
                 }}
                 className="btn-secondary"
