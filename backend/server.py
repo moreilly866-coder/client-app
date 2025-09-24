@@ -284,6 +284,14 @@ async def get_current_user_info(current_user: User = Depends(get_current_user)):
     return {"id": current_user.id, "email": current_user.email, "role": current_user.role, 
             "first_name": current_user.first_name, "last_name": current_user.last_name}
 
+@api_router.get("/users", response_model=List[User])
+async def get_users(current_user: User = Depends(get_current_user)):
+    if current_user.role != "chaplain":
+        raise HTTPException(status_code=403, detail="Only chaplains can view user list")
+    
+    users = await db.users.find({}, {"hashed_password": 0}).to_list(1000)
+    return [User(**{**user, "hashed_password": "hidden"}) for user in users]
+
 # Client profile routes
 @api_router.post("/client-profiles", response_model=Client)
 async def create_client_profile(profile_data: ClientProfileCreate, current_user: User = Depends(get_current_user)):
