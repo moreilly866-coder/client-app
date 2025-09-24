@@ -125,7 +125,21 @@ const ClientDashboard = () => {
             </h2>
             
             {/* Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+              <div className="stat-card" data-testid="pending-appointments-stat">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-slate-600">Pending Appointments</p>
+                    <p className="text-3xl font-bold text-slate-900">{stats.pending_appointments}</p>
+                  </div>
+                  <div className="p-3 bg-yellow-100 rounded-full">
+                    <svg className="w-6 h-6 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
               <div className="stat-card" data-testid="upcoming-sessions-stat">
                 <div className="flex items-center justify-between">
                   <div>
