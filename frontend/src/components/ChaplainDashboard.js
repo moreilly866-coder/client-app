@@ -11,7 +11,8 @@ const ChaplainDashboard = () => {
   const [stats, setStats] = useState({
     total_clients: 0,
     upcoming_sessions: 0,
-    active_prayer_requests: 0
+    active_prayer_requests: 0,
+    pending_appointments: 0
   });
   const [recentSessions, setRecentSessions] = useState([]);
   const [clients, setClients] = useState([]);
