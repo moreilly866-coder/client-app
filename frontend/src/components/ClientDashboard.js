@@ -10,7 +10,8 @@ const API = `${BACKEND_URL}/api`;
 const ClientDashboard = () => {
   const [stats, setStats] = useState({
     upcoming_sessions: 0,
-    active_prayer_requests: 0
+    active_prayer_requests: 0,
+    pending_appointments: 0
   });
   const [sessions, setSessions] = useState([]);
   const [prayerRequests, setPrayerRequests] = useState([]);
