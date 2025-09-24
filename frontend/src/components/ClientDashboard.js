@@ -204,6 +204,12 @@ const ClientDashboard = () => {
           </div>
         )}
 
+        {activeTab === 'profile' && (
+          <div className="fade-in">
+            <ClientProfile isChaplainView={false} />
+          </div>
+        )}
+
         {activeTab === 'appointments' && (
           <div className="fade-in">
             <h2 className="text-2xl font-bold text-slate-800 mb-6">My Appointments</h2>
