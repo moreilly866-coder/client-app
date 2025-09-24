@@ -437,7 +437,7 @@ async def get_messages(user_id: str, current_user: User = Depends(get_current_us
 @api_router.get("/dashboard/stats")
 async def get_dashboard_stats(current_user: User = Depends(get_current_user)):
     if current_user.role == "chaplain":
-        total_clients = await db.clients.count_documents({"chaplain_id": current_user.id})
+        total_clients = await db.client_profiles.count_documents({"chaplain_id": current_user.id})
         upcoming_sessions = await db.sessions.count_documents({
             "chaplain_id": current_user.id,
             "session_date": {"$gte": datetime.now(timezone.utc)},
