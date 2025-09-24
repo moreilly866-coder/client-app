@@ -93,15 +93,104 @@ class Token(BaseModel):
     token_type: str
     user: dict
 
+class Medication(BaseModel):
+    name: str
+    dosage: str
+    frequency: str
+    prescribing_doctor: Optional[str] = None
+    notes: Optional[str] = None
+
+class EmergencyContact(BaseModel):
+    name: str
+    relationship: str
+    phone: str
+    email: Optional[str] = None
+
+class PreviousTreatment(BaseModel):
+    facility_or_provider: str
+    treatment_type: str  # "individual counseling", "group therapy", "psychiatric", "spiritual direction", etc.
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    duration_months: Optional[int] = None
+    outcome: str  # "improved", "stable", "needs continued care", "completed successfully", etc.
+    referral_source: Optional[str] = None
+    notes: Optional[str] = None
+
 class Client(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     user_id: str  # Link to User
     chaplain_id: str  # Assigned chaplain
+    
+    # Basic Contact Info
     phone: Optional[str] = None
     address: Optional[str] = None
-    emergency_contact: Optional[str] = None
+    date_of_birth: Optional[str] = None
+    
+    # Emergency Contacts
+    emergency_contacts: List[EmergencyContact] = []
+    
+    # Medical Information
+    medications: List[Medication] = []
+    medical_conditions: List[str] = []  # Chronic conditions affecting spiritual care
+    allergies: List[str] = []
+    primary_physician: Optional[str] = None
+    
+    # Previous Treatment History
+    previous_treatments: List[PreviousTreatment] = []
+    current_other_counselors: Optional[str] = None
+    
+    # Spiritual Care Information
     spiritual_background: Optional[str] = None
+    denomination: Optional[str] = None
+    spiritual_practices: List[str] = []
+    spiritual_concerns: Optional[str] = None
+    
+    # Intake Information
+    presenting_concerns: Optional[str] = None
+    goals_for_spiritual_care: Optional[str] = None
+    how_they_heard_about_service: Optional[str] = None
+    
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class ClientProfileCreate(BaseModel):
+    user_id: str
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    date_of_birth: Optional[str] = None
+    emergency_contacts: List[EmergencyContact] = []
+    medications: List[Medication] = []
+    medical_conditions: List[str] = []
+    allergies: List[str] = []
+    primary_physician: Optional[str] = None
+    previous_treatments: List[PreviousTreatment] = []
+    current_other_counselors: Optional[str] = None
+    spiritual_background: Optional[str] = None
+    denomination: Optional[str] = None
+    spiritual_practices: List[str] = []
+    spiritual_concerns: Optional[str] = None
+    presenting_concerns: Optional[str] = None
+    goals_for_spiritual_care: Optional[str] = None
+    how_they_heard_about_service: Optional[str] = None
+
+class ClientProfileUpdate(BaseModel):
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    date_of_birth: Optional[str] = None
+    emergency_contacts: Optional[List[EmergencyContact]] = None
+    medications: Optional[List[Medication]] = None
+    medical_conditions: Optional[List[str]] = None
+    allergies: Optional[List[str]] = None
+    primary_physician: Optional[str] = None
+    previous_treatments: Optional[List[PreviousTreatment]] = None
+    current_other_counselors: Optional[str] = None
+    spiritual_background: Optional[str] = None
+    denomination: Optional[str] = None
+    spiritual_practices: Optional[List[str]] = None
+    spiritual_concerns: Optional[str] = None
+    presenting_concerns: Optional[str] = None
+    goals_for_spiritual_care: Optional[str] = None
+    how_they_heard_about_service: Optional[str] = None
 
 class Session(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
