@@ -238,6 +238,12 @@ const ChaplainDashboard = () => {
           </div>
         )}
 
+        {activeTab === 'appointments' && (
+          <div className="fade-in">
+            <AppointmentManagement />
+          </div>
+        )}
+
         {activeTab === 'clients' && (
           <div className="fade-in">
             <ClientManagement />
