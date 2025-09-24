@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useAuth } from '../App';
+import IntakeForms from './IntakeForms';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -18,6 +19,9 @@ const AppointmentScheduling = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [currentStep, setCurrentStep] = useState(1); // 1: Form Selection, 2: Intake Form, 3: Appointment Scheduling
+  const [intakeFormId, setIntakeFormId] = useState(null);
+  const [existingIntakeForms, setExistingIntakeForms] = useState({ adult_forms: [], adolescent_forms: [] });
   const { user } = useAuth();
 
   // Session type options with categories
