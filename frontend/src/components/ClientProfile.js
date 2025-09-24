@@ -125,7 +125,9 @@ const ClientProfile = ({ clientUserId = null, isChaplainView = false }) => {
 
       if (response.data) {
         setProfile(response.data);
-        setFormData(response.data);
+        setFormData(initializeFormData(response.data));
+      } else {
+        setFormData(initializeFormData());
       }
     } catch (error) {
       if (error.response?.status === 404) {
