@@ -13,6 +13,7 @@ from datetime import datetime, timezone, timedelta
 import jwt
 from passlib.context import CryptContext
 import bcrypt
+from enum import Enum
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -65,6 +66,32 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
     return User(**user)
+
+# Enums
+class SessionType(str, Enum):
+    RELATIONSHIP_FAMILY_MARRIAGE_COUNSELING = "relationship_family_marriage_counseling"
+    RELATIONSHIP_FAMILY_FAMILY_CONFLICT = "relationship_family_family_conflict"
+    RELATIONSHIP_FAMILY_PARENTING_SUPPORT = "relationship_family_parenting_support"
+    RELATIONSHIP_FAMILY_DIVORCE_SEPARATION = "relationship_family_divorce_separation"
+    INDIVIDUAL_STRESS_MANAGEMENT = "individual_stress_management"
+    INDIVIDUAL_GRIEF_LOSS = "individual_grief_loss"
+    INDIVIDUAL_LIFE_TRANSITIONS = "individual_life_transitions"
+    INDIVIDUAL_SELF_ESTEEM_IDENTITY = "individual_self_esteem_identity"
+    YOUTH_SCHOOL_STRESS = "youth_school_stress"
+    YOUTH_BULLYING = "youth_bullying"
+    YOUTH_BEHAVIORAL_CHALLENGES = "youth_behavioral_challenges"
+    YOUTH_EMOTIONAL_REGULATION = "youth_emotional_regulation"
+    WORK_BURNOUT = "work_burnout"
+    WORK_CAREER_COACHING = "work_career_coaching"
+    WORK_WORKPLACE_CONFLICT = "work_workplace_conflict"
+    WORK_LIFE_BALANCE = "work_life_balance"
+
+class AppointmentStatus(str, Enum):
+    REQUESTED = "requested"
+    APPROVED = "approved"
+    DECLINED = "declined"
+    CANCELLED = "cancelled"
+    COMPLETED = "completed"
 
 # Models
 class User(BaseModel):
@@ -191,6 +218,50 @@ class ClientProfileUpdate(BaseModel):
     presenting_concerns: Optional[str] = None
     goals_for_spiritual_care: Optional[str] = None
     how_they_heard_about_service: Optional[str] = None
+
+class AppointmentRequest(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    client_id: str
+    chaplain_id: Optional[str] = None
+    session_type: SessionType
+    requested_date: datetime
+    requested_time_start: datetime
+    requested_time_end: datetime
+    is_adolescent: bool = Field(default=False)
+    description: Optional[str] = None
+    urgency_level: int = Field(default=1, ge=1, le=5)  # 1 = not urgent, 5 = very urgent
+    preferred_location: Optional[str] = None
+    status: AppointmentStatus = AppointmentStatus.REQUESTED
+    calendar_event_id: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    chaplain_notes: Optional[str] = None
+    declined_reason: Optional[str] = None
+
+class AppointmentRequestCreate(BaseModel):
+    session_type: SessionType
+    requested_date: str  # YYYY-MM-DD format
+    requested_time: str  # HH:MM format (24h)
+    is_adolescent: bool = Field(default=False)
+    description: Optional[str] = None
+    urgency_level: int = Field(default=1, ge=1, le=5)
+    preferred_location: Optional[str] = None
+
+class AppointmentUpdate(BaseModel):
+    status: Optional[AppointmentStatus] = None
+    chaplain_notes: Optional[str] = None
+    declined_reason: Optional[str] = None
+    calendar_event_id: Optional[str] = None
+
+class AvailableTimeSlot(BaseModel):
+    date: str
+    time: str
+    duration_minutes: int
+    available: bool
+
+class ChaplainAvailability(BaseModel):
+    date: str
+    available_slots: List[AvailableTimeSlot]
 
 class Session(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -369,6 +440,135 @@ async def get_client_profile_by_user(user_id: str, current_user: User = Depends(
     
     return Client(**profile)
 
+# Appointment routes
+@api_router.post("/appointments", response_model=AppointmentRequest)
+async def create_appointment_request(appointment_data: AppointmentRequestCreate, current_user: User = Depends(get_current_user)):
+    if current_user.role != "client":
+        raise HTTPException(status_code=403, detail="Only clients can request appointments")
+    
+    # Parse date and time
+    try:
+        requested_date = datetime.strptime(appointment_data.requested_date, "%Y-%m-%d").date()
+        requested_time = datetime.strptime(appointment_data.requested_time, "%H:%M").time()
+        requested_datetime = datetime.combine(requested_date, requested_time)
+        requested_datetime = requested_datetime.replace(tzinfo=timezone.utc)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date or time format")
+    
+    # Calculate end time based on adolescent status
+    duration_minutes = 30 if appointment_data.is_adolescent else 60
+    end_datetime = requested_datetime + timedelta(minutes=duration_minutes)
+    
+    # Create appointment request
+    appointment_dict = appointment_data.dict()
+    appointment_dict.update({
+        "client_id": current_user.id,
+        "requested_time_start": requested_datetime,
+        "requested_time_end": end_datetime
+    })
+    
+    appointment = AppointmentRequest(**appointment_dict)
+    await db.appointment_requests.insert_one(appointment.dict())
+    return appointment
+
+@api_router.get("/appointments", response_model=List[AppointmentRequest])
+async def get_appointments(current_user: User = Depends(get_current_user)):
+    if current_user.role == "chaplain":
+        appointments = await db.appointment_requests.find().to_list(1000)
+    else:
+        appointments = await db.appointment_requests.find({"client_id": current_user.id}).to_list(1000)
+    return [AppointmentRequest(**appointment) for appointment in appointments]
+
+@api_router.get("/appointments/{appointment_id}", response_model=AppointmentRequest)
+async def get_appointment(appointment_id: str, current_user: User = Depends(get_current_user)):
+    appointment = await db.appointment_requests.find_one({"id": appointment_id})
+    if not appointment:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    
+    # Check authorization
+    if (current_user.role == "client" and appointment["client_id"] != current_user.id) or \
+       (current_user.role == "chaplain" and appointment.get("chaplain_id") and appointment["chaplain_id"] != current_user.id):
+        raise HTTPException(status_code=403, detail="Not authorized to view this appointment")
+    
+    return AppointmentRequest(**appointment)
+
+@api_router.put("/appointments/{appointment_id}", response_model=AppointmentRequest)
+async def update_appointment(appointment_id: str, update_data: AppointmentUpdate, current_user: User = Depends(get_current_user)):
+    if current_user.role != "chaplain":
+        raise HTTPException(status_code=403, detail="Only chaplains can update appointments")
+    
+    appointment = await db.appointment_requests.find_one({"id": appointment_id})
+    if not appointment:
+        raise HTTPException(status_code=404, detail="Appointment not found")
+    
+    update_dict = {k: v for k, v in update_data.dict().items() if v is not None}
+    update_dict["updated_at"] = datetime.now(timezone.utc)
+    
+    # If approving appointment, assign chaplain
+    if update_data.status == AppointmentStatus.APPROVED:
+        update_dict["chaplain_id"] = current_user.id
+        # TODO: Create Google Calendar event here
+    
+    await db.appointment_requests.update_one({"id": appointment_id}, {"$set": update_dict})
+    updated_appointment = await db.appointment_requests.find_one({"id": appointment_id})
+    return AppointmentRequest(**updated_appointment)
+
+# Availability routes
+@api_router.get("/availability/{date}", response_model=ChaplainAvailability)
+async def get_availability(date: str, current_user: User = Depends(get_current_user)):
+    """Get chaplain availability for a specific date"""
+    try:
+        target_date = datetime.strptime(date, "%Y-%m-%d").date()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    
+    # For now, return mock availability data
+    # In a real implementation, this would check the chaplain's Google Calendar
+    working_hours_start = 8  # 8 AM
+    working_hours_end = 17   # 5 PM
+    slot_duration = 30       # 30 minute slots
+    
+    available_slots = []
+    current_time = datetime.combine(target_date, datetime.min.time().replace(hour=working_hours_start))
+    end_time = datetime.combine(target_date, datetime.min.time().replace(hour=working_hours_end))
+    
+    # Check existing appointments for this date
+    start_of_day = datetime.combine(target_date, datetime.min.time()).replace(tzinfo=timezone.utc)
+    end_of_day = datetime.combine(target_date, datetime.max.time()).replace(tzinfo=timezone.utc)
+    
+    existing_appointments = await db.appointment_requests.find({
+        "status": {"$in": ["approved", "requested"]},
+        "requested_time_start": {"$gte": start_of_day, "$lte": end_of_day}
+    }).to_list(1000)
+    
+    # Convert to set of busy times
+    busy_times = set()
+    for apt in existing_appointments:
+        start = apt["requested_time_start"].replace(tzinfo=None)
+        end = apt["requested_time_end"].replace(tzinfo=None)
+        current_slot = start
+        while current_slot < end:
+            busy_times.add(current_slot.strftime("%H:%M"))
+            current_slot += timedelta(minutes=slot_duration)
+    
+    while current_time < end_time:
+        time_str = current_time.strftime("%H:%M")
+        is_available = time_str not in busy_times
+        
+        available_slots.append(AvailableTimeSlot(
+            date=date,
+            time=time_str,
+            duration_minutes=slot_duration,
+            available=is_available
+        ))
+        
+        current_time += timedelta(minutes=slot_duration)
+    
+    return ChaplainAvailability(
+        date=date,
+        available_slots=available_slots
+    )
+
 # Session routes
 @api_router.post("/sessions", response_model=Session)
 async def create_session(session_data: SessionCreate, current_user: User = Depends(get_current_user)):
@@ -455,10 +655,14 @@ async def get_dashboard_stats(current_user: User = Depends(get_current_user)):
             "chaplain_id": current_user.id,
             "status": "active"
         })
+        pending_appointments = await db.appointment_requests.count_documents({
+            "status": "requested"
+        })
         return {
             "total_clients": total_clients,
             "upcoming_sessions": upcoming_sessions,
-            "active_prayer_requests": active_prayer_requests
+            "active_prayer_requests": active_prayer_requests,
+            "pending_appointments": pending_appointments
         }
     else:
         upcoming_sessions = await db.sessions.count_documents({
@@ -470,15 +674,20 @@ async def get_dashboard_stats(current_user: User = Depends(get_current_user)):
             "client_id": current_user.id,
             "status": "active"
         })
+        pending_appointments = await db.appointment_requests.count_documents({
+            "client_id": current_user.id,
+            "status": "requested"
+        })
         return {
             "upcoming_sessions": upcoming_sessions,
-            "active_prayer_requests": prayer_requests
+            "active_prayer_requests": prayer_requests,
+            "pending_appointments": pending_appointments
         }
 
 # Test route
 @api_router.get("/")
 async def root():
-    return {"message": "Chaplain EMR API"}
+    return {"message": "Chaplain EMR API with Appointment Scheduling"}
 
 # Include the router in the main app
 app.include_router(api_router)
