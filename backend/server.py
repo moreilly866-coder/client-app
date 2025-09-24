@@ -1,15 +1,18 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List
+from pydantic import BaseModel, Field, EmailStr
+from typing import List, Optional
 import uuid
-from datetime import datetime
-
+from datetime import datetime, timezone, timedelta
+import jwt
+from passlib.context import CryptContext
+import bcrypt
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -25,32 +28,302 @@ app = FastAPI()
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+# Security
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+security = HTTPBearer()
+SECRET_KEY = os.environ.get("SECRET_KEY", "your-secret-key-here-change-in-production")
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 30
 
-# Define Models
-class StatusCheck(BaseModel):
+# Helper functions
+def hash_password(password: str) -> str:
+    return pwd_context.hash(password)
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return pwd_context.verify(plain_password, hashed_password)
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
+    to_encode = data.copy()
+    if expires_delta:
+        expire = datetime.now(timezone.utc) + expires_delta
+    else:
+        expire = datetime.now(timezone.utc) + timedelta(minutes=15)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    try:
+        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise HTTPException(status_code=401, detail="Invalid token")
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    
+    user = await db.users.find_one({"id": user_id})
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    return User(**user)
+
+# Models
+class User(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    email: EmailStr
+    first_name: str
+    last_name: str
+    role: str  # "chaplain" or "client"
+    hashed_password: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    is_active: bool = True
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class UserCreate(BaseModel):
+    email: EmailStr
+    password: str
+    first_name: str
+    last_name: str
+    role: str
 
-# Add your routes to the router instead of directly to app
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+    user: dict
+
+class Client(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str  # Link to User
+    chaplain_id: str  # Assigned chaplain
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    emergency_contact: Optional[str] = None
+    spiritual_background: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class Session(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    chaplain_id: str
+    client_id: str
+    session_date: datetime
+    session_type: str  # "counseling", "crisis", "spiritual_direction", "sacramental"
+    status: str = "scheduled"  # "scheduled", "completed", "cancelled"
+    notes: Optional[str] = None
+    prayer_requests: List[str] = []
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class SessionCreate(BaseModel):
+    client_id: str
+    session_date: datetime
+    session_type: str
+
+class SessionUpdate(BaseModel):
+    notes: Optional[str] = None
+    prayer_requests: Optional[List[str]] = None
+    status: Optional[str] = None
+
+class PrayerRequest(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    client_id: str
+    chaplain_id: str
+    request_text: str
+    priority: str = "normal"  # "low", "normal", "high", "urgent"
+    status: str = "active"  # "active", "answered", "ongoing"
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class Message(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    sender_id: str
+    recipient_id: str
+    message_text: str
+    is_read: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+# Authentication routes
+@api_router.post("/auth/register", response_model=Token)
+async def register_user(user_data: UserCreate):
+    # Check if user already exists
+    existing_user = await db.users.find_one({"email": user_data.email})
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    
+    # Create user
+    hashed_password = hash_password(user_data.password)
+    user_dict = user_data.dict()
+    del user_dict["password"]
+    user_dict["hashed_password"] = hashed_password
+    
+    user = User(**user_dict)
+    await db.users.insert_one(user.dict())
+    
+    # Create access token
+    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        data={"sub": user.id}, expires_delta=access_token_expires
+    )
+    
+    return Token(
+        access_token=access_token,
+        token_type="bearer",
+        user={"id": user.id, "email": user.email, "role": user.role, "first_name": user.first_name}
+    )
+
+@api_router.post("/auth/login", response_model=Token)
+async def login_user(user_credentials: UserLogin):
+    user = await db.users.find_one({"email": user_credentials.email})
+    if not user or not verify_password(user_credentials.password, user["hashed_password"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    
+    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        data={"sub": user["id"]}, expires_delta=access_token_expires
+    )
+    
+    return Token(
+        access_token=access_token,
+        token_type="bearer",
+        user={"id": user["id"], "email": user["email"], "role": user["role"], "first_name": user["first_name"]}
+    )
+
+# User routes
+@api_router.get("/users/me")
+async def get_current_user_info(current_user: User = Depends(get_current_user)):
+    return {"id": current_user.id, "email": current_user.email, "role": current_user.role, 
+            "first_name": current_user.first_name, "last_name": current_user.last_name}
+
+# Client management routes
+@api_router.post("/clients", response_model=Client)
+async def create_client(client_data: dict, current_user: User = Depends(get_current_user)):
+    if current_user.role != "chaplain":
+        raise HTTPException(status_code=403, detail="Only chaplains can create clients")
+    
+    client_data["chaplain_id"] = current_user.id
+    client = Client(**client_data)
+    await db.clients.insert_one(client.dict())
+    return client
+
+@api_router.get("/clients", response_model=List[Client])
+async def get_clients(current_user: User = Depends(get_current_user)):
+    if current_user.role == "chaplain":
+        clients = await db.clients.find({"chaplain_id": current_user.id}).to_list(1000)
+    else:
+        clients = await db.clients.find({"user_id": current_user.id}).to_list(1000)
+    return [Client(**client) for client in clients]
+
+# Session routes
+@api_router.post("/sessions", response_model=Session)
+async def create_session(session_data: SessionCreate, current_user: User = Depends(get_current_user)):
+    if current_user.role != "chaplain":
+        raise HTTPException(status_code=403, detail="Only chaplains can create sessions")
+    
+    session_dict = session_data.dict()
+    session_dict["chaplain_id"] = current_user.id
+    session = Session(**session_dict)
+    await db.sessions.insert_one(session.dict())
+    return session
+
+@api_router.get("/sessions", response_model=List[Session])
+async def get_sessions(current_user: User = Depends(get_current_user)):
+    if current_user.role == "chaplain":
+        sessions = await db.sessions.find({"chaplain_id": current_user.id}).to_list(1000)
+    else:
+        sessions = await db.sessions.find({"client_id": current_user.id}).to_list(1000)
+    return [Session(**session) for session in sessions]
+
+@api_router.put("/sessions/{session_id}", response_model=Session)
+async def update_session(session_id: str, update_data: SessionUpdate, current_user: User = Depends(get_current_user)):
+    session = await db.sessions.find_one({"id": session_id})
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    
+    if current_user.role != "chaplain" or session["chaplain_id"] != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    
+    update_dict = {k: v for k, v in update_data.dict().items() if v is not None}
+    update_dict["updated_at"] = datetime.now(timezone.utc)
+    
+    await db.sessions.update_one({"id": session_id}, {"$set": update_dict})
+    updated_session = await db.sessions.find_one({"id": session_id})
+    return Session(**updated_session)
+
+# Prayer request routes
+@api_router.post("/prayer-requests", response_model=PrayerRequest)
+async def create_prayer_request(request_data: dict, current_user: User = Depends(get_current_user)):
+    request_data["client_id"] = current_user.id if current_user.role == "client" else request_data.get("client_id")
+    request_data["chaplain_id"] = current_user.id if current_user.role == "chaplain" else request_data.get("chaplain_id")
+    
+    prayer_request = PrayerRequest(**request_data)
+    await db.prayer_requests.insert_one(prayer_request.dict())
+    return prayer_request
+
+@api_router.get("/prayer-requests", response_model=List[PrayerRequest])
+async def get_prayer_requests(current_user: User = Depends(get_current_user)):
+    if current_user.role == "chaplain":
+        requests = await db.prayer_requests.find({"chaplain_id": current_user.id}).to_list(1000)
+    else:
+        requests = await db.prayer_requests.find({"client_id": current_user.id}).to_list(1000)
+    return [PrayerRequest(**request) for request in requests]
+
+# Message routes
+@api_router.post("/messages", response_model=Message)
+async def send_message(message_data: dict, current_user: User = Depends(get_current_user)):
+    message_data["sender_id"] = current_user.id
+    message = Message(**message_data)
+    await db.messages.insert_one(message.dict())
+    return message
+
+@api_router.get("/messages/{user_id}", response_model=List[Message])
+async def get_messages(user_id: str, current_user: User = Depends(get_current_user)):
+    messages = await db.messages.find({
+        "$or": [
+            {"sender_id": current_user.id, "recipient_id": user_id},
+            {"sender_id": user_id, "recipient_id": current_user.id}
+        ]
+    }).sort("created_at", 1).to_list(1000)
+    return [Message(**message) for message in messages]
+
+# Dashboard data routes
+@api_router.get("/dashboard/stats")
+async def get_dashboard_stats(current_user: User = Depends(get_current_user)):
+    if current_user.role == "chaplain":
+        total_clients = await db.clients.count_documents({"chaplain_id": current_user.id})
+        upcoming_sessions = await db.sessions.count_documents({
+            "chaplain_id": current_user.id,
+            "session_date": {"$gte": datetime.now(timezone.utc)},
+            "status": "scheduled"
+        })
+        active_prayer_requests = await db.prayer_requests.count_documents({
+            "chaplain_id": current_user.id,
+            "status": "active"
+        })
+        return {
+            "total_clients": total_clients,
+            "upcoming_sessions": upcoming_sessions,
+            "active_prayer_requests": active_prayer_requests
+        }
+    else:
+        upcoming_sessions = await db.sessions.count_documents({
+            "client_id": current_user.id,
+            "session_date": {"$gte": datetime.now(timezone.utc)},
+            "status": "scheduled"
+        })
+        prayer_requests = await db.prayer_requests.count_documents({
+            "client_id": current_user.id,
+            "status": "active"
+        })
+        return {
+            "upcoming_sessions": upcoming_sessions,
+            "active_prayer_requests": prayer_requests
+        }
+
+# Test route
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
-
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
-
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
+    return {"message": "Chaplain EMR API"}
 
 # Include the router in the main app
 app.include_router(api_router)
