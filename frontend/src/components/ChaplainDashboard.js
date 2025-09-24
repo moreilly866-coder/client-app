@@ -97,8 +97,9 @@ const ChaplainDashboard = () => {
           <nav className="flex space-x-8">
             {[
               { key: 'overview', label: 'Overview', icon: '📊' },
+              { key: 'appointments', label: 'Appointments', icon: '📅' },
               { key: 'clients', label: 'Clients', icon: '👥' },
-              { key: 'sessions', label: 'Sessions', icon: '📅' },
+              { key: 'sessions', label: 'Sessions', icon: '📝' },
               { key: 'prayers', label: 'Prayer Requests', icon: '🙏' }
             ].map(tab => (
               <button
