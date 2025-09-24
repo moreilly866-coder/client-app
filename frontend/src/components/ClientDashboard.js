@@ -91,6 +91,7 @@ const ClientDashboard = () => {
           <nav className="flex space-x-8">
             {[
               { key: 'overview', label: 'Overview', icon: '📊' },
+              { key: 'profile', label: 'My Profile', icon: '👤' },
               { key: 'appointments', label: 'Appointments', icon: '📅' },
               { key: 'prayers', label: 'Prayer Requests', icon: '🙏' },
               { key: 'messages', label: 'Messages', icon: '💬' }
