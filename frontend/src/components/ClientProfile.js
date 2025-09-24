@@ -132,6 +132,7 @@ const ClientProfile = ({ clientUserId = null, isChaplainView = false }) => {
     } catch (error) {
       if (error.response?.status === 404) {
         // No profile exists, start with empty form for creation
+        setFormData(initializeFormData());
         setIsEditing(true);
       } else {
         console.error('Error fetching profile:', error);
